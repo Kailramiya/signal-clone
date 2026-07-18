@@ -70,12 +70,21 @@ export default function App() {
   useEffect(() => {
     const savedUser = localStorage.getItem('signal_user');
     if (savedUser) {
-      setUser(JSON.parse(savedUser));
+      try {
+        const parsed = JSON.parse(savedUser);
+        if (parsed && parsed.id) {
+          setUser(parsed);
+        } else {
+          localStorage.removeItem('signal_user');
+        }
+      } catch(e) {
+        localStorage.removeItem('signal_user');
+      }
     }
   }, []);
 
   useEffect(() => {
-    if (user) {
+    if (user && user.id) {
       fetchConversations();
       fetchAllUsers();
       
@@ -181,11 +190,15 @@ export default function App() {
   };
 
   const fetchConversations = async () => {
-    if (!user) return;
+    if (!user || !user.id) return;
     try {
       const res = await fetch(`${API_URL}/conversations?user_id=${user.id}`);
       const data = await res.json();
-      setConversations(data);
+      if (Array.isArray(data)) {
+         setConversations(data);
+      } else {
+         console.error('Invalid conversations data:', data);
+      }
     } catch (e) {
       console.error('Failed to fetch conversations', e);
       showToast('Failed to load conversations.');
@@ -196,7 +209,11 @@ export default function App() {
     try {
       const res = await fetch(`${API_URL}/users`);
       const data = await res.json();
-      setAllUsers(data.filter((u: any) => u.id !== user.id));
+      if (Array.isArray(data)) {
+         setAllUsers(data.filter((u: any) => u.id !== user?.id));
+      } else {
+         console.error('Invalid users data:', data);
+      }
     } catch (e) {
       console.error('Failed to fetch users', e);
       showToast('Failed to load contacts.');
