@@ -439,7 +439,7 @@ export default function App() {
                          setGroupError('');
                       }}>
                          <input type="checkbox" checked={selectedUsers.includes(u.id)} readOnly style={{marginRight: '12px'}} />
-                         <div className="avatar">{u.display_name[0].toUpperCase()}</div>
+                         <div className="avatar">{(u.display_name || 'U')[0].toUpperCase()}</div>
                          <div className="conv-name">{u.display_name}</div>
                       </div>
                    ))
@@ -455,7 +455,7 @@ export default function App() {
               ) : (
                 filteredUsers.map(u => (
                   <div key={u.id} className="conversation-item" onClick={() => startConversation(u.id)}>
-                    <div className="avatar">{u.display_name[0].toUpperCase()}</div>
+                    <div className="avatar">{(u.display_name || 'U')[0].toUpperCase()}</div>
                     <div className="conv-details">
                       <div className="conv-name">{u.display_name}</div>
                     </div>
