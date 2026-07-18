@@ -390,7 +390,7 @@ export default function App() {
       <div className="sidebar glass-panel">
         <div className="sidebar-header">
           <div style={{display: 'flex', alignItems: 'center'}}>
-            <div className="avatar" style={{width: 32, height: 32, fontSize: '0.9rem'}}>{user.display_name[0].toUpperCase()}</div>
+            <div className="avatar" style={{width: 32, height: 32, fontSize: '0.9rem'}}>{(user.display_name || 'U')[0].toUpperCase()}</div>
             <strong style={{marginLeft: 8}}>{user.display_name}</strong>
           </div>
           <div style={{display: 'flex', gap: '4px'}}>
