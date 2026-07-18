@@ -45,3 +45,16 @@ class Message(Base):
     
     conversation = relationship("Conversation", back_populates="messages")
     sender = relationship("User")
+    receipts = relationship("MessageReceipt", back_populates="message")
+
+class MessageReceipt(Base):
+    __tablename__ = "message_receipts"
+
+    id = Column(Integer, primary_key=True, index=True)
+    message_id = Column(Integer, ForeignKey("messages.id"))
+    user_id = Column(Integer, ForeignKey("users.id"))
+    status = Column(String) # delivered, read
+    updated_at = Column(DateTime, default=datetime.datetime.utcnow, onupdate=datetime.datetime.utcnow)
+
+    message = relationship("Message", back_populates="receipts")
+    user = relationship("User")

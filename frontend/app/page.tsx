@@ -26,6 +26,8 @@ export default function App() {
   const [showGroupDetails, setShowGroupDetails] = useState(false);
   const [groupMembers, setGroupMembers] = useState<any[]>([]);
   const [toasts, setToasts] = useState<{id: number, text: string}[]>([]);
+  const [selectedMessageId, setSelectedMessageId] = useState<number | null>(null);
+  const [receipts, setReceipts] = useState<{delivered: any[], read: any[]} | null>(null);
   
   const [loginError, setLoginError] = useState('');
   const [groupError, setGroupError] = useState('');
@@ -82,6 +84,10 @@ export default function App() {
         const data = JSON.parse(event.data);
         
         if (data.type === 'chat') {
+          if (data.sender_id !== user.id) {
+             socket.send(JSON.stringify({ type: 'delivered', message_id: data.id }));
+          }
+          
           setMessages(prev => {
             if (!prev.find(m => m.id === data.id)) {
               return [...prev, data];
@@ -112,6 +118,10 @@ export default function App() {
             }, 3000);
         } else if (data.type === 'delete') {
            setMessages(prev => prev.map(m => m.id === data.message_id ? { ...m, status: 'deleted', content: '' } : m));
+        } else if (data.type === 'delivered') {
+           setMessages(prev => prev.map(m => 
+              (m.id === data.message_id && m.status === 'sent') ? { ...m, status: 'delivered' } : m
+           ));
         } else if (data.type === 'read') {
            setMessages(prev => prev.map(m => 
               (m.conversation_id === data.conversation_id && m.status !== 'read') ? { ...m, status: 'read' } : m
@@ -202,6 +212,19 @@ export default function App() {
       console.error('Failed to fetch messages', e);
       showToast('Failed to load messages.');
     }
+  };
+
+  const handleMessageClick = async (msg: any) => {
+     if (msg.sender_id !== user.id || msg.status === 'deleted') return;
+     setSelectedMessageId(msg.id);
+     setReceipts(null);
+     try {
+       const res = await fetch(`${API_URL}/messages/${msg.id}/receipts`);
+       const data = await res.json();
+       setReceipts(data);
+     } catch(e) {
+       console.error("Failed to fetch receipts", e);
+     }
   };
 
   const startConversation = async (participantId: number) => {
@@ -522,41 +545,46 @@ export default function App() {
                </div>
             )}
 
-            
             <div className="message-list">
               <div style={{textAlign: 'center', fontSize: '0.75rem', color: 'var(--text-secondary)', padding: '12px 0', background: 'rgba(0,0,0,0.02)', borderRadius: 8, margin: '8px 0'}}>
-                 🔒 Messages and calls are end-to-end encrypted.
+                 <svg viewBox="0 0 24 24" width="12" height="12" stroke="currentColor" strokeWidth="2" fill="none" style={{marginRight: 4, verticalAlign: 'middle'}}><rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect><path d="M7 11V7a5 5 0 0 1 10 0v4"></path></svg>
+                 Messages and calls are end-to-end encrypted. No one outside of this chat, not even Signal Clone, can read or listen to them.
               </div>
-              
               {messages.filter(m => m.conversation_id === activeConv.id).map(msg => {
                 const isMine = msg.sender_id === user.id;
                 const senderName = allUsers.find(u => u.id === msg.sender_id)?.display_name || 'Unknown';
-                const isImage = msg.content && typeof msg.content === 'string' && msg.content.match(/\.(jpeg|jpg|gif|png)$/i);
+                const isImage = msg.content && (msg.content.endsWith('.jpg') || msg.content.endsWith('.png') || msg.content.endsWith('.gif') || msg.content.endsWith('.jpeg')) && msg.content.startsWith('http');
                 
                 return (
-                  <div key={msg.id} className={`message-bubble ${isMine ? 'message-out' : 'message-in'}`}>
-                    {activeConv.is_group === 1 && !isMine && (
-                       <div style={{fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--signal-blue)', marginBottom: 2}}>
-                          {senderName}
-                       </div>
-                    )}
-                    {msg.status === 'deleted' ? (
-                       <div style={{color: 'var(--text-secondary)', fontStyle: 'italic', fontSize: '0.85rem'}}>🚫 This message was deleted</div>
-                    ) : isImage ? (
-                       <img src={msg.content} alt="Media" />
-                    ) : (
-                       <div>{msg.content}</div>
-                    )}
-                    {isMine && msg.status !== 'deleted' && (
-                       <button onClick={() => deleteMessage(msg.id)} className="delete-btn" title="Delete for everyone">✖</button>
-                    )}
-                    <div className="message-time">
-                      {new Date(msg.created_at + (msg.created_at.endsWith('Z') ? '' : 'Z')).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
-                      {isMine && msg.status !== 'deleted' && (
-                         <span style={{marginLeft: 4, color: msg.status === 'read' ? '#b3d4ff' : 'inherit'}}>
-                            {msg.status === 'read' ? '✓✓' : '✓'}
-                         </span>
+                  <div key={msg.id} style={{ display: 'flex', flexDirection: 'column', alignItems: isMine ? 'flex-end' : 'flex-start' }}>
+                    <div 
+                      className={`message-bubble ${isMine ? 'message-out' : 'message-in'}`}
+                      style={{ 
+                         opacity: msg.status === 'deleted' ? 0.6 : 1, 
+                         fontStyle: msg.status === 'deleted' ? 'italic' : 'normal',
+                         cursor: isMine && msg.status !== 'deleted' ? 'pointer' : 'default'
+                      }}
+                      onClick={() => handleMessageClick(msg)}
+                    >
+                      {activeConv.is_group === 1 && !isMine && (
+                         <div style={{fontSize: '0.75rem', fontWeight: 'bold', color: 'var(--signal-blue)', marginBottom: 2}}>
+                            {senderName}
+                         </div>
                       )}
+                      {msg.status === 'deleted' ? '🚫 This message was deleted' : (
+                         isImage ? <img src={msg.content} alt="media" /> : msg.content
+                      )}
+                      {isMine && msg.status !== 'deleted' && (
+                         <button onClick={(e) => { e.stopPropagation(); deleteMessage(msg.id); }} className="delete-btn" title="Delete for everyone">✖</button>
+                      )}
+                      <div className="message-time">
+                        {new Date(msg.created_at + (msg.created_at.endsWith('Z') ? '' : 'Z')).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}
+                        {isMine && msg.status !== 'deleted' && (
+                           <span style={{marginLeft: 4, color: msg.status === 'read' ? '#b3d4ff' : 'inherit'}}>
+                              {msg.status === 'read' ? '✓✓' : (msg.status === 'delivered' ? '✓✓' : '✓')}
+                           </span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -588,6 +616,56 @@ export default function App() {
           </div>
         )}
       </div>
+      
+      {/* Receipts Modal */}
+      {selectedMessageId && (
+        <div className="modal-overlay" onClick={() => setSelectedMessageId(null)}>
+          <div className="modal-content glass-card" onClick={e => e.stopPropagation()} style={{maxWidth: 400}}>
+             <h3 style={{marginTop: 0, marginBottom: 20}}>Message Info</h3>
+             {!receipts ? (
+                <div style={{textAlign: 'center', color: 'var(--text-secondary)'}}>Loading...</div>
+             ) : (
+                <div style={{display: 'flex', flexDirection: 'column', gap: 16}}>
+                   <div>
+                      <div style={{fontWeight: 'bold', color: 'var(--signal-blue)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8}}>
+                         <span style={{color: '#b3d4ff'}}>✓✓</span> Read by
+                      </div>
+                      {receipts.read.length === 0 ? (
+                         <div style={{color: 'var(--text-secondary)', fontSize: '0.85rem'}}>No one has read this yet.</div>
+                      ) : (
+                         receipts.read.map(u => (
+                            <div key={u.id} style={{display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid var(--border-color)', fontSize: '0.85rem'}}>
+                               <span>{u.display_name}</span>
+                               <span style={{color: 'var(--text-secondary)'}}>{new Date(u.timestamp + (u.timestamp.endsWith('Z') ? '' : 'Z')).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                            </div>
+                         ))
+                      )}
+                   </div>
+                   
+                   <div>
+                      <div style={{fontWeight: 'bold', color: 'var(--text-secondary)', marginBottom: 8, display: 'flex', alignItems: 'center', gap: 8}}>
+                         ✓✓ Delivered to
+                      </div>
+                      {receipts.delivered.length === 0 ? (
+                         <div style={{color: 'var(--text-secondary)', fontSize: '0.85rem'}}>No other deliveries.</div>
+                      ) : (
+                         receipts.delivered.map(u => (
+                            <div key={u.id} style={{display: 'flex', justifyContent: 'space-between', padding: '4px 0', borderBottom: '1px solid var(--border-color)', fontSize: '0.85rem'}}>
+                               <span>{u.display_name}</span>
+                               <span style={{color: 'var(--text-secondary)'}}>{new Date(u.timestamp + (u.timestamp.endsWith('Z') ? '' : 'Z')).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})}</span>
+                            </div>
+                         ))
+                      )}
+                   </div>
+                </div>
+             )}
+             <div style={{textAlign: 'right', marginTop: 20}}>
+                <button className="btn" onClick={() => setSelectedMessageId(null)}>Close</button>
+             </div>
+          </div>
+        </div>
+      )}
+      
     </div>
   );
 }

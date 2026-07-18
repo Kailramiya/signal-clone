@@ -162,7 +162,41 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int, db: Session = D
                         await manager.send_personal_message(payload, member.user_id)
                 continue
                 
+            if msg_type == "delivered":
+                msg_id = msg_data.get("message_id")
+                msg = db.query(models.Message).filter(models.Message.id == msg_id).first()
+                if msg:
+                    existing = db.query(models.MessageReceipt).filter(
+                        models.MessageReceipt.message_id == msg.id,
+                        models.MessageReceipt.user_id == user_id,
+                        models.MessageReceipt.status == "delivered"
+                    ).first()
+                    if not existing:
+                        db.add(models.MessageReceipt(message_id=msg.id, user_id=user_id, status="delivered", updated_at=datetime.datetime.utcnow()))
+                        if msg.status == "sent":
+                            msg.status = "delivered"
+                        db.commit()
+                        
+                        payload = json.dumps({"type": "delivered", "message_id": msg_id, "user_id": user_id})
+                        await manager.send_personal_message(payload, msg.sender_id)
+                continue
+
             if msg_type == "read":
+                # Write individual read receipts
+                messages = db.query(models.Message).filter(
+                    models.Message.conversation_id == conv_id,
+                    models.Message.sender_id != user_id
+                ).all()
+                for msg in messages:
+                    existing = db.query(models.MessageReceipt).filter(
+                        models.MessageReceipt.message_id == msg.id,
+                        models.MessageReceipt.user_id == user_id,
+                        models.MessageReceipt.status == "read"
+                    ).first()
+                    if not existing:
+                        db.add(models.MessageReceipt(message_id=msg.id, user_id=user_id, status="read", updated_at=datetime.datetime.utcnow()))
+                
+                # Update legacy status for global fallback
                 db.query(models.Message).filter(
                     models.Message.conversation_id == conv_id,
                     models.Message.sender_id != user_id,
@@ -175,7 +209,6 @@ async def websocket_endpoint(websocket: WebSocket, user_id: int, db: Session = D
                 for member in members:
                     await manager.send_personal_message(payload, member.user_id)
                 continue
-
             content = msg_data.get("content")
             
             new_msg = models.Message(
@@ -271,3 +304,27 @@ async def delete_message(msg_id: int, requester_id: int, db: Session = Depends(g
         await manager.send_personal_message(payload, member.user_id)
         
     return {"success": True}
+
+@app.get("/api/messages/{msg_id}/receipts")
+def get_message_receipts(msg_id: int, db: Session = Depends(get_db)):
+    msg = db.query(models.Message).filter(models.Message.id == msg_id).first()
+    if not msg:
+        raise HTTPException(status_code=404, detail="Message not found")
+        
+    receipts = db.query(models.MessageReceipt).filter(models.MessageReceipt.message_id == msg_id).all()
+    
+    delivered = []
+    read = []
+    
+    for r in receipts:
+        user_info = {"id": r.user.id, "display_name": r.user.display_name, "timestamp": r.updated_at.isoformat()}
+        if r.status == "read":
+            read.append(user_info)
+        elif r.status == "delivered":
+            delivered.append(user_info)
+            
+    # Remove users from 'delivered' if they are already in 'read'
+    read_ids = {u["id"] for u in read}
+    delivered = [u for u in delivered if u["id"] not in read_ids]
+            
+    return {"delivered": delivered, "read": read}
